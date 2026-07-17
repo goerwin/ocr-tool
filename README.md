@@ -7,13 +7,15 @@ across page breaks.
 
 ## Quick start
 
-Requires `Node` 26. Runs as native ESM TypeScript, no build step.
+Requires `Node` 26 (runs `.ts` directly, no build step).
 
 ```bash
 npm install
 cp .env.example .env   # add a free key from https://aistudio.google.com/apikey
-npm start -- /path/to/my-book
+./src/index.ts /path/to/my-book
 ```
+
+Optionally run `npm link` once to get an `ocr-tool` command available anywhere.
 
 Pass the folder of page photos (read in alphabetical order). Output is written
 inside it, under `result/<book-name>/`:
@@ -33,10 +35,10 @@ Re-running is safe; the `result/` folder is ignored on subsequent runs.
 ## Options
 
 ```bash
-npm start -- <photos> --name my-book        # output folder name (default: folder name)
-npm start -- <photos> --concurrency 5       # pages transcribed in parallel
-npm start -- <photos> --page-markers        # insert <!-- page N --> comments
-npm start -- <photos> --model gemini-2.5-pro
+./src/index.ts <photos> --name my-book        # output folder name (default: folder name)
+./src/index.ts <photos> --concurrency 5        # pages transcribed in parallel
+./src/index.ts <photos> --page-markers         # insert <!-- page N --> comments
+./src/index.ts <photos> --model gemini-2.5-pro
 ```
 
 ## Notes
