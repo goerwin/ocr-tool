@@ -1,9 +1,10 @@
 # ocr-tool
 
-Convert a folder of photographed book pages into a single Markdown file. Each
-page is transcribed verbatim (headings, lists, tables, footnotes/citations),
-figures are cropped from the photos and embedded, and paragraphs are stitched
-across page breaks.
+Convert photographed book pages - **images and/or videos** - into a single
+Markdown file. Each page is transcribed verbatim; with the Gemini engine,
+figures are cropped from the photos and embedded and paragraphs are stitched
+across page breaks. Output includes YAML front-matter, per-page anchors, and a
+manifest so pages can be edited or retried later.
 
 ## Quick start
 
@@ -11,41 +12,66 @@ Requires `Node` 26 (runs `.ts` directly, no build step).
 
 ```bash
 npm install
-cp .env.example .env   # add a free key from https://aistudio.google.com/apikey
-./src/cli.ts /path/to/my-book
+cp .env.example .env   # only needed for --engine gemini; add a free key from https://aistudio.google.com/apikey
+./src/cli.ts <inputs...> --engine <tesseract|gemini> --pages <alphabetical|auto>
 ```
 
 Optionally run `npm link` once to get an `ocr-tool` command available anywhere.
 
-Pass the folder of page photos (read in alphabetical order). Output is written
-inside it, under `result/<book-name>/`:
+Inputs are image files, folders of images, and/or videos, read **in the order
+you pass them**. A folder expands in natural filename order; a video expands
+into automatically selected frames (one per page). Example - photos are pages
+3-4 and a video covers pages 5-7:
 
-```
-/path/to/my-book/
-  01.jpg
-  02.jpg
-  result/
-    my-book/
-      book.md       # the assembled book
-      images/       # cropped figures referenced by book.md
+```bash
+./src/cli.ts page3.jpg page4.jpg pages5-7.mp4 --engine tesseract --pages auto
 ```
 
-Re-running is safe; the `result/` folder is ignored on subsequent runs.
+Output is written to `<out>/<name>/` (default `./result/<name>/`):
+
+```
+result/
+  my-book/
+    book.md        # assembled book with front-matter + page anchors
+    manifest.json  # per-page source, hash, status (powers resume/retries)
+    images/        # cropped figures (Gemini engine only)
+    frames/        # frames extracted from videos
+```
+
+## Required flags
+
+- `--engine tesseract` - local, offline, free; **text only** (no figure
+  cropping, page-flow inferred heuristically). No API key needed.
+- `--engine gemini` - cloud; best quality, crops/embeds figures, understands
+  citations and reading flow. Needs `GEMINI_API_KEY` (~$1 per 300-page book).
+- `--pages alphabetical` - images only, each file is one page, natural sort.
+- `--pages auto` - required for video; extracts and selects one clean frame per
+  page. Images each become one page.
 
 ## Options
 
 ```bash
-./src/cli.ts <photos> --name my-book        # output folder name (default: folder name)
-./src/cli.ts <photos> --concurrency 5        # pages transcribed in parallel
-./src/cli.ts <photos> --page-markers         # insert <!-- page N --> comments
-./src/cli.ts <photos> --model gemini-2.5-pro
+--lang eng+spa          # Tesseract language(s)
+--concurrency 5         # pages processed in parallel
+--out <dir>             # output root (default: result)
+--name <name>           # book folder name (default: first input name)
+--title "Book Title"    # front-matter title
+--model gemini-3.5-flash  # override the Gemini model
+--video-fps 3           # frames sampled per second from videos
+--force                 # ignore cached pages and reprocess everything
 ```
+
+## Resume and retries
+
+Each run writes `manifest.json` with every page's source, content hash, and
+status. On a re-run, pages whose image bytes are unchanged are reused from cache
+(so an interrupted 300-page job continues where it left off). Use `--force` to
+reprocess everything.
 
 ## Notes
 
-- Default engine is Google Gemini (free tier). The free tier is rate-limited, so
-  keep `--concurrency` low for large books. The backend is pluggable behind a
-  `VisionProvider` interface (`src/providers/`), so other engines (OpenAI,
-  Anthropic, offline Tesseract) can be added without touching the pipeline.
-- Figure cropping uses [`sharp`](https://sharp.pixelplumbing.com/); paragraph
-  stitching merges hyphenated word splits across pages.
+- The engine is pluggable behind an `OcrEngine` interface (`src/engines/`), so
+  other backends can be added without touching the pipeline.
+- Video handling uses a bundled `ffmpeg` (`ffmpeg-static`); frame sharpness and
+  deduplication use [`sharp`](https://sharp.pixelplumbing.com/). Tesseract OCR
+  runs via `tesseract.js` (downloads its language data once, then works offline).

@@ -15,6 +15,6 @@ export function loadConfig(): AppConfig {
 
 	return {
 		geminiApiKey,
-		geminiModel: process.env.GEMINI_MODEL?.trim() || 'gemini-2.5-flash',
+		geminiModel: process.env.GEMINI_MODEL?.trim() || 'gemini-flash-latest',
 	};
 }

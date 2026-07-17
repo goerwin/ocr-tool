@@ -4,7 +4,12 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import sharp from 'sharp';
-import type { PageInput, PageTranscription, VisionProvider } from '../types.ts';
+import type {
+	OcrEngine,
+	PageInput,
+	PageSource,
+	PageTranscription,
+} from '../types.ts';
 import { processBook, substituteFigures } from './processBook.ts';
 
 test('substituteFigures replaces a placeholder with an image reference', () => {
@@ -22,18 +27,10 @@ test('substituteFigures notes figures that could not be cropped', () => {
 	assert.equal(out, '*[figure fig-2 could not be extracted]*');
 });
 
-test('substituteFigures appends crops that were never referenced inline', () => {
-	const out = substituteFigures(
-		'Body text with no placeholder.',
-		[{ id: 'fig-3', caption: 'orphan' }],
-		[{ id: 'fig-3', relativePath: 'images/x.png' }],
-	);
-	assert.ok(out.trimEnd().endsWith('![orphan](images/x.png)'));
-});
-
-/** A deterministic provider so the pipeline can be tested without the network. */
-class FakeProvider implements VisionProvider {
+/** A deterministic engine so the pipeline can be tested without the network. */
+class FakeEngine implements OcrEngine {
 	readonly name = 'fake';
+	readonly supportsFigures = true;
 	async transcribePage(input: PageInput): Promise<PageTranscription> {
 		if (input.pageNumber === 1) {
 			return {
@@ -54,42 +51,87 @@ class FakeProvider implements VisionProvider {
 	}
 }
 
-test('processBook transcribes, crops, and assembles a book', async () => {
-	const root = await mkdtemp(path.join(tmpdir(), 'ocr-tool-'));
-	try {
-		const photosDir = path.join(root, 'photos');
-		const outputDir = path.join(root, 'out');
-		await mkdir(photosDir, { recursive: true });
-		await sharp({
-			create: { width: 200, height: 300, channels: 3, background: 'white' },
-		})
-			.png()
-			.toFile(path.join(photosDir, '01.png'));
-		await sharp({
-			create: { width: 200, height: 300, channels: 3, background: 'white' },
-		})
-			.png()
-			.toFile(path.join(photosDir, '02.png'));
+async function makeFixture(): Promise<{ root: string; pages: PageSource[] }> {
+	const root = await mkdtemp(path.join(tmpdir(), 'ocr-process-'));
+	const photosDir = path.join(root, 'photos');
+	await mkdir(photosDir, { recursive: true });
 
+	const pages: PageSource[] = [];
+	for (let i = 1; i <= 2; i++) {
+		const imagePath = path.join(photosDir, `0${i}.png`);
+		await sharp({
+			create: { width: 200, height: 300, channels: 3, background: 'white' },
+		})
+			.png()
+			.toFile(imagePath);
+		pages.push({
+			index: i,
+			imagePath,
+			mimeType: 'image/png',
+			type: 'image',
+			origin: `0${i}.png`,
+		});
+	}
+	return { root, pages };
+}
+
+test('processBook transcribes, crops, assembles, and writes a manifest', async () => {
+	const { root, pages } = await makeFixture();
+	try {
+		const outputDir = path.join(root, 'out');
 		const result = await processBook({
-			photosDir,
+			pages,
+			engine: new FakeEngine(),
 			outputDir,
-			provider: new FakeProvider(),
+			title: 'Test Book',
+			pagesMode: 'alphabetical',
+			sources: ['photos'],
 			concurrency: 2,
-			pageMarkers: false,
+			reuseCache: false,
 		});
 
 		assert.equal(result.pageCount, 2);
+		assert.equal(result.okCount, 2);
 		assert.equal(result.figureCount, 1);
-		assert.equal(result.skippedFigures, 0);
 
 		const book = await readFile(result.markdownPath, 'utf8');
+		assert.ok(book.includes("title: 'Test Book'"));
 		assert.ok(book.includes('Intro.'));
 		assert.ok(book.includes('Second page.'));
 		assert.match(book, /!\[Figure one\]\(images\/page-001-f1\.png\)/);
 
+		const manifest = JSON.parse(await readFile(result.manifestPath, 'utf8'));
+		assert.equal(manifest.pages.length, 2);
+		assert.equal(manifest.pages[0].status, 'ok');
+		assert.ok(manifest.pages[0].hash);
+
 		const cropped = await readdir(path.join(outputDir, 'images'));
 		assert.deepEqual(cropped, ['page-001-f1.png']);
+	} finally {
+		await rm(root, { recursive: true, force: true });
+	}
+});
+
+test('processBook reuses cached pages on a second run', async () => {
+	const { root, pages } = await makeFixture();
+	try {
+		const outputDir = path.join(root, 'out');
+		const opts = {
+			pages,
+			outputDir,
+			title: 'Test Book',
+			pagesMode: 'alphabetical',
+			sources: ['photos'],
+			concurrency: 2,
+		};
+		await processBook({ ...opts, engine: new FakeEngine(), reuseCache: false });
+		const second = await processBook({
+			...opts,
+			engine: new FakeEngine(),
+			reuseCache: true,
+		});
+		assert.equal(second.reusedCount, 2);
+		assert.equal(second.okCount, 2);
 	} finally {
 		await rm(root, { recursive: true, force: true });
 	}

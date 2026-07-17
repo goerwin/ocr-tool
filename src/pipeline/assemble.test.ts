@@ -1,87 +1,72 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { ProcessedPage } from '../types.ts';
-import { assembleMarkdown } from './assemble.ts';
+import { type AssemblePage, assembleBook, type BookMeta } from './assemble.ts';
 
 function page(
-	overrides: Partial<ProcessedPage> & { pageNumber: number },
-): ProcessedPage {
+	overrides: Partial<AssemblePage> & { index: number },
+): AssemblePage {
 	return {
+		source: `page${overrides.index}.jpg`,
 		markdown: '',
-		figures: [],
 		continuesFromPrevious: false,
 		continuesOnNext: false,
-		sourceFile: `page${overrides.pageNumber}.jpg`,
 		...overrides,
 	};
 }
 
-test('separates non-continuing pages with a blank line', () => {
-	const md = assembleMarkdown(
+const meta: BookMeta = {
+	title: 'My Book',
+	engine: 'tesseract',
+	pagesMode: 'alphabetical',
+	createdAt: '2026-01-01T00:00:00.000Z',
+	sources: ['a.jpg', 'b.jpg'],
+};
+
+test('emits YAML front-matter with title, page count, and sources', () => {
+	const md = assembleBook(
 		[
-			page({ pageNumber: 1, markdown: 'Hello.' }),
-			page({ pageNumber: 2, markdown: 'World.' }),
+			page({ index: 1, source: 'a.jpg', markdown: 'Hello.' }),
+			page({ index: 2, source: 'b.jpg', markdown: 'World.' }),
 		],
-		{ pageMarkers: false },
+		meta,
 	);
-	assert.equal(md, 'Hello.\n\nWorld.\n');
+	assert.ok(md.startsWith('---\n'));
+	assert.ok(md.includes("title: 'My Book'"));
+	assert.ok(md.includes('engine: tesseract'));
+	assert.ok(md.includes('pages: 2'));
+	assert.ok(md.includes('  - '));
 });
 
-test('merges a paragraph that continues onto the next page', () => {
-	const md = assembleMarkdown(
+test('separates non-continuing pages and anchors each one', () => {
+	const md = assembleBook(
 		[
-			page({ pageNumber: 1, markdown: 'The cat', continuesOnNext: true }),
-			page({ pageNumber: 2, markdown: 'sat down.' }),
+			page({ index: 1, source: 'a.jpg', markdown: 'Hello.' }),
+			page({ index: 2, source: 'b.jpg', markdown: 'World.' }),
 		],
-		{ pageMarkers: false },
+		meta,
 	);
-	assert.equal(md, 'The cat sat down.\n');
+	assert.ok(md.includes('<!-- page:001 src="a.jpg" -->\nHello.'));
+	assert.ok(md.includes('<!-- page:002 src="b.jpg" -->\nWorld.'));
 });
 
-test('merges when the next page starts mid-paragraph', () => {
-	const md = assembleMarkdown(
+test('merges a paragraph across a page break, anchor placed inline', () => {
+	const md = assembleBook(
 		[
-			page({ pageNumber: 1, markdown: 'The cat' }),
-			page({
-				pageNumber: 2,
-				markdown: 'sat down.',
-				continuesFromPrevious: true,
-			}),
+			page({ index: 1, markdown: 'The cat', continuesOnNext: true }),
+			page({ index: 2, markdown: 'sat down.' }),
 		],
-		{ pageMarkers: false },
+		meta,
 	);
-	assert.equal(md, 'The cat sat down.\n');
+	assert.match(md, /The cat <!-- page:002[^>]*-->sat down\./);
 });
 
 test('joins a hyphenated word split across pages', () => {
-	const md = assembleMarkdown(
+	const md = assembleBook(
 		[
-			page({ pageNumber: 1, markdown: 'an inter-', continuesOnNext: true }),
-			page({ pageNumber: 2, markdown: 'national treaty.' }),
+			page({ index: 1, markdown: 'an inter-', continuesOnNext: true }),
+			page({ index: 2, markdown: 'national treaty.' }),
 		],
-		{ pageMarkers: false },
+		meta,
 	);
-	assert.equal(md, 'an international treaty.\n');
-});
-
-test('inserts page markers at non-continuation boundaries', () => {
-	const md = assembleMarkdown(
-		[
-			page({ pageNumber: 1, markdown: 'A' }),
-			page({ pageNumber: 2, markdown: 'B' }),
-		],
-		{ pageMarkers: true },
-	);
-	assert.ok(md.includes('<!-- page 2 (page2.jpg) -->'));
-});
-
-test('skips empty pages when not emitting markers', () => {
-	const md = assembleMarkdown(
-		[
-			page({ pageNumber: 1, markdown: 'Only content.' }),
-			page({ pageNumber: 2, markdown: '   ' }),
-		],
-		{ pageMarkers: false },
-	);
-	assert.equal(md, 'Only content.\n');
+	assert.match(md, /an inter<!-- page:002[^>]*-->national treaty\./);
 });

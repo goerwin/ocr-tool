@@ -13,14 +13,14 @@ export interface Figure {
 	caption?: string;
 }
 
-/** What a vision provider returns for a single page image. */
+/** What an OCR engine returns for a single page image. */
 export interface PageTranscription {
 	/**
 	 * Markdown for the page. Figures are represented inline with the token
 	 * `{{FIGURE:<id>}}` on its own line so we can substitute cropped images.
 	 */
 	markdown: string;
-	/** Figures detected on the page. */
+	/** Figures detected on the page (always empty for text-only engines). */
 	figures: Figure[];
 	/** True if the first paragraph continues a paragraph from the previous page. */
 	continuesFromPrevious: boolean;
@@ -30,22 +30,37 @@ export interface PageTranscription {
 	printedPageNumber?: number;
 }
 
-/** Input handed to a vision provider for one page. */
+/** Input handed to an OCR engine for one page. */
 export interface PageInput {
 	imageBytes: Buffer;
 	mimeType: string;
-	/** 1-based sequential index (by filename order), for context/logging. */
+	/** 1-based sequential index across all inputs, for context/logging. */
 	pageNumber: number;
 }
 
 /** A pluggable OCR/vision backend. */
-export interface VisionProvider {
+export interface OcrEngine {
 	readonly name: string;
+	/** Whether this engine can detect and crop figures. */
+	readonly supportsFigures: boolean;
 	transcribePage(input: PageInput): Promise<PageTranscription>;
+	/** Release any long-lived resources (e.g. Tesseract workers). */
+	close?(): Promise<void>;
 }
 
-/** A page after transcription, tied back to its source file. */
-export interface ProcessedPage extends PageTranscription {
-	pageNumber: number;
-	sourceFile: string;
+export type PageSourceType = 'image' | 'video-frame';
+
+/**
+ * A single page image on disk, ready to be OCR'd. Produced by normalizing all
+ * CLI inputs (image files, folders, videos) into one ordered sequence.
+ */
+export interface PageSource {
+	/** 1-based sequential index across all inputs. */
+	index: number;
+	/** Path to the page image on disk (original image or extracted frame). */
+	imagePath: string;
+	mimeType: string;
+	type: PageSourceType;
+	/** Human-readable origin, e.g. "page3.jpg" or "clip.mp4#t=12.30s". */
+	origin: string;
 }

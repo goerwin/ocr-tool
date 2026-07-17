@@ -1,6 +1,6 @@
 import { GoogleGenAI, Type } from '@google/genai';
 import { z } from 'zod';
-import type { PageInput, PageTranscription, VisionProvider } from '../types.ts';
+import type { OcrEngine, PageInput, PageTranscription } from '../types.ts';
 
 const PAGE_PROMPT = `You are transcribing ONE photographed page of a printed book into GitHub-Flavored Markdown.
 
@@ -66,20 +66,21 @@ const responseSchema = {
 	],
 } as const;
 
-export interface GeminiProviderOptions {
+export interface GeminiEngineOptions {
 	apiKey: string;
 	model: string;
 	/** Number of retries on transient/5xx errors. */
 	maxRetries?: number;
 }
 
-export class GeminiProvider implements VisionProvider {
+export class GeminiEngine implements OcrEngine {
 	readonly name = 'gemini';
+	readonly supportsFigures = true;
 	private readonly ai: GoogleGenAI;
 	private readonly model: string;
 	private readonly maxRetries: number;
 
-	constructor(opts: GeminiProviderOptions) {
+	constructor(opts: GeminiEngineOptions) {
 		this.ai = new GoogleGenAI({ apiKey: opts.apiKey });
 		this.model = opts.model;
 		this.maxRetries = opts.maxRetries ?? 3;
@@ -109,6 +110,9 @@ export class GeminiProvider implements VisionProvider {
 					contents,
 					config: {
 						temperature: 0,
+						// Disable "thinking" - OCR/transcription does not need it and
+						// it roughly doubles latency per page.
+						thinkingConfig: { thinkingBudget: 0 },
 						responseMimeType: 'application/json',
 						responseSchema,
 					},
@@ -121,9 +125,9 @@ export class GeminiProvider implements VisionProvider {
 				lastErr = err;
 				if (attempt < this.maxRetries && isRetryable(err)) {
 					await sleep(1000 * 2 ** attempt);
-					continue;
+				} else {
+					break;
 				}
-				break;
 			}
 		}
 		throw new Error(

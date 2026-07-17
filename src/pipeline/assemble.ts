@@ -1,65 +1,94 @@
-import type { ProcessedPage } from '../types.ts';
+export interface BookMeta {
+	title: string;
+	engine: string;
+	pagesMode: string;
+	createdAt: string;
+	sources: string[];
+}
 
-export interface AssembleOptions {
-	/** Insert `<!-- page N (file) -->` comments at page boundaries. */
-	pageMarkers: boolean;
+export interface AssemblePage {
+	index: number;
+	source: string;
+	markdown: string;
+	continuesFromPrevious: boolean;
+	continuesOnNext: boolean;
 }
 
 /**
- * Joins per-page markdown into a single document.
- *
- * A page break is treated as a paragraph continuation when either the previous
- * page ended mid-paragraph (`continuesOnNext`) or the current page starts
- * mid-paragraph (`continuesFromPrevious`). In that case the two fragments are
- * merged onto the same paragraph (handling hyphenated word breaks); otherwise
- * they are separated by a blank line.
+ * Assembles per-page markdown into a single document with YAML front-matter and
+ * an invisible HTML-comment anchor before each page (so pages can be located
+ * for future edits/retries). Pages that continue a paragraph across the break
+ * are merged onto the same paragraph (handling hyphenated word splits); the
+ * anchor is placed inline so the reading flow is preserved.
  */
-export function assembleMarkdown(
-	pages: ProcessedPage[],
-	options: AssembleOptions,
-): string {
+export function assembleBook(pages: AssemblePage[], meta: BookMeta): string {
+	const body = assembleBody(pages);
+	return `${frontMatter(meta, pages.length)}\n\n${body}`;
+}
+
+function assembleBody(pages: AssemblePage[]): string {
 	let out = '';
 
 	for (let i = 0; i < pages.length; i++) {
 		const page = pages[i];
-		const body = page.markdown.trim();
-		if (!body && !options.pageMarkers) continue;
-
-		const prev = pages[i - 1];
-		const isContinuation =
-			i > 0 && (prev.continuesOnNext || page.continuesFromPrevious);
+		const anchor = pageAnchor(page);
+		const text = page.markdown.trim();
 
 		if (i === 0) {
-			out = body;
+			out = text ? `${anchor}\n${text}` : anchor;
 			continue;
 		}
 
-		if (isContinuation && body) {
-			out = mergeContinuation(out, body);
+		const prev = pages[i - 1];
+		const isContinuation = prev.continuesOnNext || page.continuesFromPrevious;
+
+		if (isContinuation && text) {
+			out = mergeInline(out, anchor, text);
+		} else if (text) {
+			out += `\n\n${anchor}\n${text}`;
 		} else {
-			if (options.pageMarkers) {
-				out += `\n\n<!-- page ${page.printedPageNumber ?? page.pageNumber} (${page.sourceFile}) -->`;
-			}
-			out += body ? `\n\n${body}` : '';
+			out += `\n\n${anchor}`;
 		}
 	}
 
 	return `${out.trim()}\n`;
 }
 
+function pageAnchor(page: AssemblePage): string {
+	// HTML comments cannot contain "--"; collapse any runs to keep them valid.
+	const src = page.source.replace(/-{2,}/g, '-');
+	return `<!-- page:${String(page.index).padStart(3, '0')} src="${src}" -->`;
+}
+
 /**
- * Merges a continuing fragment onto the tail of the accumulated text. If the
- * previous text ends with a hyphenated word break, the hyphen is removed and
- * the words are joined; otherwise a single space is inserted.
+ * Merges a continuing page onto the accumulated text, placing the page anchor
+ * inline at the join. A hyphenated word break is stitched back together.
  */
-function mergeContinuation(previous: string, next: string): string {
-	const trimmedPrev = previous.replace(/\s+$/, '');
-	const trimmedNext = next.replace(/^\s+/, '');
+function mergeInline(previous: string, anchor: string, body: string): string {
+	const prevTail = previous.replace(/\s+$/, '');
+	const next = body.replace(/^\s+/, '');
 
-	// Hyphenated word split across pages, e.g. "inter-" + "national".
-	if (/[A-Za-zÀ-ÿ]-$/.test(trimmedPrev) && /^[a-zà-ÿ]/.test(trimmedNext)) {
-		return trimmedPrev.slice(0, -1) + trimmedNext;
+	if (/[A-Za-zÀ-ÿ]-$/.test(prevTail) && /^[a-zà-ÿ]/.test(next)) {
+		return prevTail.slice(0, -1) + anchor + next;
 	}
+	return `${prevTail} ${anchor}${next}`;
+}
 
-	return `${trimmedPrev} ${trimmedNext}`;
+function frontMatter(meta: BookMeta, pageCount: number): string {
+	const lines = [
+		'---',
+		`title: ${yamlString(meta.title)}`,
+		`engine: ${meta.engine}`,
+		`pagesMode: ${meta.pagesMode}`,
+		`pages: ${pageCount}`,
+		`createdAt: ${meta.createdAt}`,
+		'sources:',
+		...meta.sources.map((s) => `  - ${yamlString(s)}`),
+		'---',
+	];
+	return lines.join('\n');
+}
+
+function yamlString(value: string): string {
+	return `'${value.replace(/'/g, "''")}'`;
 }
