@@ -12,7 +12,7 @@ Requires `Node` 26 (runs `.ts` directly, no build step).
 ```bash
 npm install
 cp .env.example .env   # add a free key from https://aistudio.google.com/apikey
-./src/index.ts /path/to/my-book
+./src/cli.ts /path/to/my-book
 ```
 
 Optionally run `npm link` once to get an `ocr-tool` command available anywhere.
@@ -35,10 +35,10 @@ Re-running is safe; the `result/` folder is ignored on subsequent runs.
 ## Options
 
 ```bash
-./src/index.ts <photos> --name my-book        # output folder name (default: folder name)
-./src/index.ts <photos> --concurrency 5        # pages transcribed in parallel
-./src/index.ts <photos> --page-markers         # insert <!-- page N --> comments
-./src/index.ts <photos> --model gemini-2.5-pro
+./src/cli.ts <photos> --name my-book        # output folder name (default: folder name)
+./src/cli.ts <photos> --concurrency 5        # pages transcribed in parallel
+./src/cli.ts <photos> --page-markers         # insert <!-- page N --> comments
+./src/cli.ts <photos> --model gemini-2.5-pro
 ```
 
 ## Notes
