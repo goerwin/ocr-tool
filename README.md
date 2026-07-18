@@ -28,6 +28,29 @@ page - so name/take your photos in reading order.
 ./src/cli.ts page3.jpg page4.jpg photos/ --out result --title "My Book"
 ```
 
+### Two-page spreads
+
+If you photograph the book open (one photo = two facing pages), pass `--spread`.
+Each photo is split down the middle into a left and right page image before OCR,
+so every page is sent at full resolution (better fidelity on footnotes and small
+text) and the rest of the pipeline treats them as ordinary sequential pages.
+
+```bash
+./src/cli.ts photos/ --out result --title "My Book" --spread
+```
+
+The cut is a straight center split with a small overlap so inner-margin text is
+never clipped; tune it with `--spread-overlap <fraction>` (default `0.02`). The
+generated half-images are written to `<out>/<name>/pages/`.
+
+To preview the cuts without running any OCR, use the standalone `ocr-split`
+command (installed alongside `ocr-tool`, or run `./src/splitCli.ts`). It writes
+the left/right page images to a folder so you can inspect them:
+
+```bash
+./src/splitCli.ts photos/ --out split-preview --overlap 0.02
+```
+
 Output is written to `<out>/<name>/`, where `<name>` defaults to a sanitized
 `--title` (override with `--name`):
 
@@ -83,6 +106,8 @@ The first three are required; the rest are optional.
 --model <name>            # optional: model name (default: gemini-flash-latest for gemini)
 --concurrency <n>         # optional: pages processed in parallel (default: 3)
 --name <name>             # optional: book folder name (default: sanitized --title)
+--spread                  # optional: split each photo (a two-page spread) into left/right pages
+--spread-overlap <frac>   # optional: width fraction each half keeps past center (default: 0.02)
 --force                   # optional: ignore cached pages and reprocess everything
 ```
 

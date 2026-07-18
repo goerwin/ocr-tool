@@ -3,6 +3,11 @@ import path from 'node:path';
 import { Command } from 'commander';
 import { createEngine, ENGINE_NAMES, isEngineName } from './engines/index.ts';
 import { resolveInputs } from './inputs/resolveInputs.ts';
+import {
+	DEFAULT_SPREAD_OVERLAP,
+	parseOverlap,
+	splitSpreads,
+} from './inputs/splitSpreads.ts';
 import { sanitizeName } from './naming.ts';
 import { processBook } from './pipeline/processBook.ts';
 import type { OcrEngine } from './types.ts';
@@ -42,6 +47,16 @@ async function main(): Promise<void> {
 			'-n, --name <name>',
 			'book folder name (defaults to a sanitized --title)',
 		)
+		.option(
+			'--spread',
+			'each photo is a two-page spread; split it into left/right pages',
+			false,
+		)
+		.option(
+			'--spread-overlap <fraction>',
+			'fraction of width each half keeps past the center (with --spread)',
+			String(DEFAULT_SPREAD_OVERLAP),
+		)
 		.option('--force', 'ignore cached pages and reprocess everything', false)
 		.parse(process.argv);
 
@@ -55,6 +70,8 @@ async function main(): Promise<void> {
 		apiKey?: string;
 		baseUrl?: string;
 		model?: string;
+		spread: boolean;
+		spreadOverlap: string;
 		force: boolean;
 	}>();
 
@@ -75,8 +92,15 @@ async function main(): Promise<void> {
 	console.log(`Engine:  ${opts.engine}`);
 	console.log(`Output:  ${outputDir}\n`);
 
-	const pages = await resolveInputs(inputs);
-	console.log(`Resolved ${pages.length} page(s).\n`);
+	let pages = await resolveInputs(inputs);
+	if (opts.spread) {
+		const overlap = parseOverlap(opts.spreadOverlap);
+		const spreads = pages.length;
+		pages = await splitSpreads(pages, path.join(outputDir, 'pages'), overlap);
+		console.log(`Split ${spreads} spread(s) into ${pages.length} page(s).\n`);
+	} else {
+		console.log(`Resolved ${pages.length} page(s).\n`);
+	}
 
 	const result = await processBook({
 		pages,

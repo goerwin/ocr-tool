@@ -3,7 +3,8 @@
 	"version": "1.0.0",
 	"description": "Convert photographed book pages into a single Markdown file using a vision model.",
 	"bin": {
-		"ocr-tool": "src/cli.ts"
+		"ocr-tool": "src/cli.ts",
+		"ocr-split": "src/splitCli.ts"
 	},
 	"scripts": {
 		"test": "node --test",
