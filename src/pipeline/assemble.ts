@@ -12,6 +12,8 @@ export interface AssemblePage {
 	markdown: string;
 	continuesFromPrevious: boolean;
 	continuesOnNext: boolean;
+	/** Printed page number, or null if none was detected. */
+	printedPageNumber?: number | null;
 }
 
 /**
@@ -40,7 +42,9 @@ function assembleBody(pages: AssemblePage[]): string {
 		}
 
 		const prev = pages[i - 1];
-		const isContinuation = prev.continuesOnNext || page.continuesFromPrevious;
+		const isContinuation =
+			(prev.continuesOnNext || page.continuesFromPrevious) &&
+			!hasNumberGap(prev, page);
 
 		if (isContinuation && text) {
 			out = mergeInline(out, anchor, text);
@@ -52,6 +56,18 @@ function assembleBody(pages: AssemblePage[]): string {
 	}
 
 	return `${out.trim()}\n`;
+}
+
+/**
+ * True when two adjacent pages have printed page numbers that are not
+ * consecutive, so their paragraphs must not be stitched across the missing
+ * page(s). Pages without a detected number are treated as adjacent.
+ */
+function hasNumberGap(prev: AssemblePage, page: AssemblePage): boolean {
+	if (prev.printedPageNumber == null || page.printedPageNumber == null) {
+		return false;
+	}
+	return page.printedPageNumber - prev.printedPageNumber !== 1;
 }
 
 function pageAnchor(page: AssemblePage): string {

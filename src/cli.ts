@@ -17,26 +17,23 @@ async function main(): Promise<void> {
 	program
 		.name('ocr-tool')
 		.description(
-			'Convert photographed book pages (images and/or videos) into Markdown.\n\n' +
+			'Convert photographed book pages (images) into Markdown.\n\n' +
 				'Inputs are read in the order given; folders expand in natural filename\n' +
-				'order and videos expand into selected frames. Output is written to\n' +
-				'<out>/<name>/ with book.md, manifest.json, and an images/ folder.',
+				'order. With --pages auto, pages are ordered by the page number detected\n' +
+				'on each photo, so you can add more photos later and they slot into place.\n' +
+				'Output is written to <out>/<name>/ with book.md and manifest.json.',
 		)
-		.argument('<inputs...>', 'image files, folders of images, and/or videos')
-		.requiredOption(
+		.argument('<inputs...>', 'image files and/or folders of images')
+		.option(
 			'-e, --engine <engine>',
 			`OCR engine to use (${ENGINE_NAMES.join(' | ')})`,
+			'gemini',
 		)
 		.requiredOption(
 			'-p, --pages <mode>',
-			`page detection mode (${PAGES_MODES.join(' | ')})`,
+			`page ordering mode (${PAGES_MODES.join(' | ')})`,
 		)
 		.requiredOption('-o, --out <dir>', 'output root folder')
-		.option(
-			'-l, --lang <lang>',
-			'Tesseract language(s), e.g. eng or eng+spa',
-			'eng',
-		)
 		.option('-c, --concurrency <n>', 'pages processed in parallel', '3')
 		.option(
 			'-n, --name <name>',
@@ -44,21 +41,18 @@ async function main(): Promise<void> {
 		)
 		.option('-t, --title <title>', 'book title for the front-matter')
 		.option('--model <name>', 'override the Gemini model')
-		.option('--video-fps <n>', 'frames sampled per second from videos', '3')
-		.option('--force', 'ignore cached pages and reprocess everything', false)
+		.option('--force', 'ignore cached pages and rebuild from scratch', false)
 		.parse(process.argv);
 
 	const inputs = program.args;
 	const opts = program.opts<{
 		engine: string;
 		pages: string;
-		lang: string;
 		concurrency: string;
 		out: string;
 		name?: string;
 		title?: string;
 		model?: string;
-		videoFps: string;
 		force: boolean;
 	}>();
 
@@ -74,7 +68,6 @@ async function main(): Promise<void> {
 	}
 
 	const concurrency = parsePositiveInt(opts.concurrency, '--concurrency');
-	const videoFps = parsePositiveInt(opts.videoFps, '--video-fps');
 
 	const bookName = sanitizeName(
 		opts.name ?? baseNameNoExt(inputs[0] ?? 'book'),
@@ -84,23 +77,14 @@ async function main(): Promise<void> {
 
 	const engine = createEngine({
 		engine: opts.engine,
-		concurrency,
-		gemini: opts.engine === 'gemini' ? geminiConfig(opts.model) : undefined,
-		tesseract: { lang: opts.lang },
+		gemini: geminiConfig(opts.model),
 	});
 
 	console.log(`Engine:  ${opts.engine}`);
 	console.log(`Pages:   ${opts.pages}`);
 	console.log(`Output:  ${outputDir}\n`);
 
-	const pages = await resolveInputs(inputs, {
-		pagesMode: opts.pages,
-		framesRootDir: path.join(outputDir, 'frames'),
-		video: { fps: videoFps },
-		onVideo: (file, count) => {
-			console.log(`Extracted ${count} page(s) from video ${file}`);
-		},
-	});
+	const pages = await resolveInputs(inputs);
 	console.log(`Resolved ${pages.length} page(s).\n`);
 
 	const result = await processBook({
@@ -112,9 +96,15 @@ async function main(): Promise<void> {
 		sources: inputs.map((input) => path.basename(path.resolve(input))),
 		concurrency,
 		reuseCache: !opts.force,
+		accumulate: opts.pages === 'auto' && !opts.force,
 		onProgress: (done, total, origin, cached) => {
 			console.log(
 				`[${done}/${total}] ${cached ? 'cached  ' : 'ocr     '} ${origin}`,
+			);
+		},
+		onReplace: ({ printedPageNumber, oldSource, newSource }) => {
+			console.log(
+				`Replaced page ${printedPageNumber} (${oldSource} -> ${newSource})`,
 			);
 		},
 	});
@@ -122,6 +112,8 @@ async function main(): Promise<void> {
 	console.log(
 		`\nDone. ${result.okCount}/${result.pageCount} page(s) ok` +
 			(result.failedCount ? `, ${result.failedCount} failed` : '') +
+			(result.addedCount ? `, ${result.addedCount} added` : '') +
+			(result.replacedCount ? `, ${result.replacedCount} replaced` : '') +
 			(result.reusedCount ? `, ${result.reusedCount} reused` : '') +
 			(result.figureCount ? `, ${result.figureCount} figure(s)` : '') +
 			`.\nBook:     ${result.markdownPath}\nManifest: ${result.manifestPath}`,

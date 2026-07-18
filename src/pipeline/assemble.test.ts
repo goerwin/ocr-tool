@@ -16,7 +16,7 @@ function page(
 
 const meta: BookMeta = {
 	title: 'My Book',
-	engine: 'tesseract',
+	engine: 'gemini',
 	pagesMode: 'alphabetical',
 	createdAt: '2026-01-01T00:00:00.000Z',
 	sources: ['a.jpg', 'b.jpg'],
@@ -32,7 +32,7 @@ test('emits YAML front-matter with title, page count, and sources', () => {
 	);
 	assert.ok(md.startsWith('---\n'));
 	assert.ok(md.includes("title: 'My Book'"));
-	assert.ok(md.includes('engine: tesseract'));
+	assert.ok(md.includes('engine: gemini'));
 	assert.ok(md.includes('pages: 2'));
 	assert.ok(md.includes('  - '));
 });
@@ -69,4 +69,38 @@ test('joins a hyphenated word split across pages', () => {
 		meta,
 	);
 	assert.match(md, /an inter<!-- page:002[^>]*-->national treaty\./);
+});
+
+test('does not merge across a gap in printed page numbers', () => {
+	const md = assembleBook(
+		[
+			page({
+				index: 1,
+				markdown: 'The cat',
+				continuesOnNext: true,
+				printedPageNumber: 10,
+			}),
+			page({ index: 2, markdown: 'sat down.', printedPageNumber: 12 }),
+		],
+		meta,
+	);
+	// Page 11 is missing, so the two must stay as separate paragraphs.
+	assert.doesNotMatch(md, /The cat <!-- page:002[^>]*-->sat down\./);
+	assert.match(md, /The cat\n\n<!-- page:002[^>]*-->\nsat down\./);
+});
+
+test('still merges consecutive printed page numbers', () => {
+	const md = assembleBook(
+		[
+			page({
+				index: 1,
+				markdown: 'The cat',
+				continuesOnNext: true,
+				printedPageNumber: 10,
+			}),
+			page({ index: 2, markdown: 'sat down.', printedPageNumber: 11 }),
+		],
+		meta,
+	);
+	assert.match(md, /The cat <!-- page:002[^>]*-->sat down\./);
 });

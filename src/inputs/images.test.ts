@@ -3,20 +3,13 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import {
-	isImageFile,
-	isVideoFile,
-	listFolderImages,
-	naturalCompare,
-} from './images.ts';
+import { isImageFile, listFolderImages, naturalCompare } from './images.ts';
 
-test('classifies image and video extensions', () => {
+test('classifies image extensions', () => {
 	assert.equal(isImageFile('a.PNG'), true);
 	assert.equal(isImageFile('a.jpeg'), true);
 	assert.equal(isImageFile('a.txt'), false);
-	assert.equal(isVideoFile('clip.MP4'), true);
-	assert.equal(isVideoFile('clip.mov'), true);
-	assert.equal(isVideoFile('a.png'), false);
+	assert.equal(isImageFile('clip.mp4'), false);
 });
 
 test('naturalCompare orders numbers naturally', () => {

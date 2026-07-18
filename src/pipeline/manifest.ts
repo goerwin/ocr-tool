@@ -1,12 +1,14 @@
 import { createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 
-/** Per-page record used for assembly, resume, and retries. */
+/** Per-page record used for assembly, resume, retries, and accumulation. */
 export interface ManifestPage {
+	/** Display order in the assembled book (1-based), derived after sorting. */
 	index: number;
-	/** Human-readable source, e.g. "page3.jpg" or "clip.mp4#t=12.30s". */
+	/** Stable insertion order across runs, used as a sort tiebreaker. */
+	seq: number;
+	/** Human-readable source, e.g. "page3.jpg". */
 	source: string;
-	sourceType: string;
 	/** sha256 of the page image bytes, used as the cache key. */
 	hash: string;
 	engine: string;
@@ -16,6 +18,16 @@ export interface ManifestPage {
 	figures: number;
 	continuesFromPrevious: boolean;
 	continuesOnNext: boolean;
+	/** Printed page number detected on the photo, or null if none was found. */
+	printedPageNumber: number | null;
+	/**
+	 * Primary sort key. For a numbered page it is the printed page number; for an
+	 * unnumbered page it is the number of the page it is anchored after, or null
+	 * when it precedes any numbered page (front matter).
+	 */
+	keyPrimary: number | null;
+	/** Sub-order within a primary key: 0 for numbered pages, 1,2,... otherwise. */
+	keySub: number;
 	error?: string;
 }
 
@@ -25,6 +37,8 @@ export interface Manifest {
 	pagesMode: string;
 	createdAt: string;
 	updatedAt: string;
+	/** Next stable sequence number to assign to a newly added page. */
+	nextSeq: number;
 	pages: ManifestPage[];
 }
 

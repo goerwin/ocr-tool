@@ -16,10 +16,7 @@ test('resolves folders and files into a sequential page list in input order', as
 		await writeFile(loose, '');
 
 		// Pass the loose image first, then the folder: order must be preserved.
-		const pages = await resolveInputs([loose, folder], {
-			pagesMode: 'alphabetical',
-			framesRootDir: path.join(root, 'frames'),
-		});
+		const pages = await resolveInputs([loose, folder]);
 
 		assert.deepEqual(
 			pages.map((p) => [p.index, p.origin]),
@@ -34,18 +31,12 @@ test('resolves folders and files into a sequential page list in input order', as
 	}
 });
 
-test('rejects video inputs unless --pages auto', async () => {
-	const root = await mkdtemp(path.join(tmpdir(), 'ocr-resolve-vid-'));
+test('rejects unsupported input types', async () => {
+	const root = await mkdtemp(path.join(tmpdir(), 'ocr-resolve-bad-'));
 	try {
 		const video = path.join(root, 'clip.mp4');
 		await writeFile(video, '');
-		await assert.rejects(
-			resolveInputs([video], {
-				pagesMode: 'alphabetical',
-				framesRootDir: path.join(root, 'frames'),
-			}),
-			/requires --pages auto/,
-		);
+		await assert.rejects(resolveInputs([video]), /Unsupported input type/);
 	} finally {
 		await rm(root, { recursive: true, force: true });
 	}
@@ -53,10 +44,7 @@ test('rejects video inputs unless --pages auto', async () => {
 
 test('throws when an input does not exist', async () => {
 	await assert.rejects(
-		resolveInputs(['/no/such/path-xyz.jpg'], {
-			pagesMode: 'auto',
-			framesRootDir: '/tmp/ocr-frames-xyz',
-		}),
+		resolveInputs(['/no/such/path-xyz.jpg']),
 		/Input not found/,
 	);
 });

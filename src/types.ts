@@ -20,7 +20,7 @@ export interface PageTranscription {
 	 * `{{FIGURE:<id>}}` on its own line so we can substitute cropped images.
 	 */
 	markdown: string;
-	/** Figures detected on the page (always empty for text-only engines). */
+	/** Figures detected on the page (empty when none are present). */
 	figures: Figure[];
 	/** True if the first paragraph continues a paragraph from the previous page. */
 	continuesFromPrevious: boolean;
@@ -44,23 +44,21 @@ export interface OcrEngine {
 	/** Whether this engine can detect and crop figures. */
 	readonly supportsFigures: boolean;
 	transcribePage(input: PageInput): Promise<PageTranscription>;
-	/** Release any long-lived resources (e.g. Tesseract workers). */
+	/** Release any long-lived resources held by the engine. */
 	close?(): Promise<void>;
 }
 
-export type PageSourceType = 'image' | 'video-frame';
-
 /**
  * A single page image on disk, ready to be OCR'd. Produced by normalizing all
- * CLI inputs (image files, folders, videos) into one ordered sequence.
+ * CLI inputs (image files and folders of images) into one ordered sequence.
  */
 export interface PageSource {
 	/** 1-based sequential index across all inputs. */
 	index: number;
-	/** Path to the page image on disk (original image or extracted frame). */
+	/** Path to the page image on disk. */
 	imagePath: string;
 	mimeType: string;
-	type: PageSourceType;
-	/** Human-readable origin, e.g. "page3.jpg" or "clip.mp4#t=12.30s". */
+	type: 'image';
+	/** Human-readable origin, e.g. "page3.jpg". */
 	origin: string;
 }

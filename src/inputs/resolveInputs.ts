@@ -1,17 +1,7 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import type { PageSource } from '../types.ts';
-import {
-	imageMimeType,
-	isImageFile,
-	isVideoFile,
-	listFolderImages,
-} from './images.ts';
-import {
-	DEFAULT_VIDEO_OPTIONS,
-	extractPagesFromVideo,
-	type VideoFrameSelectionOptions,
-} from './video.ts';
+import { imageMimeType, isImageFile, listFolderImages } from './images.ts';
 
 export type PagesMode = 'alphabetical' | 'auto';
 
@@ -21,24 +11,12 @@ export function isPagesMode(value: string): value is PagesMode {
 	return (PAGES_MODES as string[]).includes(value);
 }
 
-export interface ResolveInputsOptions {
-	pagesMode: PagesMode;
-	/** Directory under which extracted video frames are written. */
-	framesRootDir: string;
-	video?: Partial<VideoFrameSelectionOptions>;
-	onVideo?: (videoFile: string, frameCount: number) => void;
-}
-
 /**
- * Normalizes the ordered CLI inputs (image files, folders, videos) into a
+ * Normalizes the ordered CLI inputs (image files and folders of images) into a
  * single sequential list of page images. Page order follows input order; a
- * folder contributes its images in natural sort order, and a video contributes
- * its selected frames in timestamp order.
+ * folder contributes its images in natural sort order.
  */
-export async function resolveInputs(
-	inputs: string[],
-	options: ResolveInputsOptions,
-): Promise<PageSource[]> {
+export async function resolveInputs(inputs: string[]): Promise<PageSource[]> {
 	const sources: Omit<PageSource, 'index'>[] = [];
 
 	for (const input of inputs) {
@@ -74,36 +52,6 @@ export async function resolveInputs(
 			continue;
 		}
 
-		if (isVideoFile(resolved)) {
-			if (options.pagesMode !== 'auto') {
-				throw new Error(
-					`Video input "${input}" requires --pages auto (alphabetical mode is images only).`,
-				);
-			}
-			const videoName = path.basename(resolved);
-			const framesDir = path.join(
-				options.framesRootDir,
-				sanitizeSegment(videoName),
-			);
-			const frames = await extractPagesFromVideo(resolved, framesDir, {
-				...DEFAULT_VIDEO_OPTIONS,
-				...options.video,
-			});
-			if (frames.length === 0) {
-				throw new Error(`No pages detected in video: ${input}`);
-			}
-			options.onVideo?.(videoName, frames.length);
-			for (const frame of frames) {
-				sources.push({
-					imagePath: frame.path,
-					mimeType: 'image/png',
-					type: 'video-frame',
-					origin: `${videoName}#t=${frame.time.toFixed(2)}s`,
-				});
-			}
-			continue;
-		}
-
 		throw new Error(`Unsupported input type: ${input}`);
 	}
 
@@ -112,8 +60,4 @@ export async function resolveInputs(
 	}
 
 	return sources.map((source, i) => ({ ...source, index: i + 1 }));
-}
-
-function sanitizeSegment(name: string): string {
-	return name.replace(/[^a-z0-9-_.]/gi, '-');
 }

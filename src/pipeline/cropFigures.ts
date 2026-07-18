@@ -23,7 +23,7 @@ export async function cropFigures(
 	sourceImagePath: string,
 	figures: Figure[],
 	imagesDir: string,
-	pageNumber: number,
+	pageKey: string,
 	imagesDirRelativeToMarkdown: string,
 ): Promise<{ crops: CroppedFigure[]; skipped: string[] }> {
 	const crops: CroppedFigure[] = [];
@@ -47,7 +47,7 @@ export async function cropFigures(
 			continue;
 		}
 
-		const outName = `page-${String(pageNumber).padStart(3, '0')}-${sanitize(figure.id)}.png`;
+		const outName = `page-${sanitize(pageKey)}-${sanitize(figure.id)}.png`;
 		const outPath = path.join(imagesDir, outName);
 		try {
 			await sharp(sourceImagePath).extract(rect).png().toFile(outPath);

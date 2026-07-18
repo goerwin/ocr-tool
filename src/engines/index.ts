@@ -1,10 +1,9 @@
 import type { OcrEngine } from '../types.ts';
 import { GeminiEngine } from './gemini.ts';
-import { TesseractEngine } from './tesseract.ts';
 
-export type EngineName = 'gemini' | 'tesseract';
+export type EngineName = 'gemini';
 
-export const ENGINE_NAMES: EngineName[] = ['gemini', 'tesseract'];
+export const ENGINE_NAMES: EngineName[] = ['gemini'];
 
 export function isEngineName(value: string): value is EngineName {
 	return (ENGINE_NAMES as string[]).includes(value);
@@ -12,10 +11,7 @@ export function isEngineName(value: string): value is EngineName {
 
 export interface CreateEngineOptions {
 	engine: EngineName;
-	/** Used to size the Tesseract worker pool. */
-	concurrency: number;
 	gemini?: { apiKey: string; model: string };
-	tesseract?: { lang: string };
 }
 
 /**
@@ -33,10 +29,5 @@ export function createEngine(opts: CreateEngineOptions): OcrEngine {
 				model: opts.gemini.model,
 			});
 		}
-		case 'tesseract':
-			return new TesseractEngine({
-				lang: opts.tesseract?.lang ?? 'eng',
-				workers: opts.concurrency,
-			});
 	}
 }

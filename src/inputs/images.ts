@@ -10,25 +10,12 @@ export const IMAGE_MIME_BY_EXT: Record<string, string> = {
 	'.heif': 'image/heif',
 };
 
-export const VIDEO_EXTS = new Set([
-	'.mp4',
-	'.mov',
-	'.m4v',
-	'.avi',
-	'.mkv',
-	'.webm',
-]);
-
 export function imageMimeType(filePath: string): string | undefined {
 	return IMAGE_MIME_BY_EXT[path.extname(filePath).toLowerCase()];
 }
 
 export function isImageFile(filePath: string): boolean {
 	return imageMimeType(filePath) !== undefined;
-}
-
-export function isVideoFile(filePath: string): boolean {
-	return VIDEO_EXTS.has(path.extname(filePath).toLowerCase());
 }
 
 /** Natural, numeric-aware comparison so `2.jpg` sorts before `10.jpg`. */
