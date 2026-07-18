@@ -1,9 +1,10 @@
 import type { OcrEngine } from '../types.ts';
 import { GeminiEngine } from './gemini.ts';
+import { OpenAiCompatibleEngine } from './openaiCompatible.ts';
 
-export type EngineName = 'gemini';
+export type EngineName = 'gemini' | 'openai';
 
-export const ENGINE_NAMES: EngineName[] = ['gemini'];
+export const ENGINE_NAMES: EngineName[] = ['gemini', 'openai'];
 
 export function isEngineName(value: string): value is EngineName {
 	return (ENGINE_NAMES as string[]).includes(value);
@@ -12,6 +13,7 @@ export function isEngineName(value: string): value is EngineName {
 export interface CreateEngineOptions {
 	engine: EngineName;
 	gemini?: { apiKey: string; model: string };
+	openai?: { apiKey?: string; baseUrl: string; model: string };
 }
 
 /**
@@ -27,6 +29,16 @@ export function createEngine(opts: CreateEngineOptions): OcrEngine {
 			return new GeminiEngine({
 				apiKey: opts.gemini.apiKey,
 				model: opts.gemini.model,
+			});
+		}
+		case 'openai': {
+			if (!opts.openai) {
+				throw new Error('The openai engine requires a base URL and model.');
+			}
+			return new OpenAiCompatibleEngine({
+				apiKey: opts.openai.apiKey,
+				baseUrl: opts.openai.baseUrl,
+				model: opts.openai.model,
 			});
 		}
 	}

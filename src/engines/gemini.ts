@@ -1,34 +1,6 @@
 import { GoogleGenAI, Type } from '@google/genai';
-import { z } from 'zod';
 import type { OcrEngine, PageInput, PageTranscription } from '../types.ts';
-
-const PAGE_PROMPT = `You are transcribing ONE photographed page of a printed book into GitHub-Flavored Markdown.
-
-Rules:
-- Transcribe the text VERBATIM in natural reading order. Do NOT translate, summarize, correct, or paraphrase.
-- Preserve structure using Markdown: headings (#, ##), paragraphs, bullet/numbered lists, block quotes (>), tables, and emphasis (*italic*, **bold**).
-- Footnotes and citations MUST be preserved. Use Markdown footnote syntax: a reference like text[^1] in the body and the note as [^1]: ... at the end of the page.
-- Do NOT include running headers, running footers, or the page number in the "markdown" field. If a page number is printed, report it in "printedPageNumber" instead.
-- For every figure, illustration, diagram, chart, or photo, insert a line containing ONLY the placeholder {{FIGURE:<id>}} at the exact spot it appears in the reading flow, where <id> is a short unique id like "fig-1", "fig-2". Add each figure to the "figures" array with a TIGHT bounding box.
-  - box is [ymin, xmin, ymax, xmax] using integer coordinates normalized to 0-1000 relative to the whole image.
-  - If a caption is printed near the figure, put it in "caption" AND keep it in the markdown right after the placeholder.
-- Set "continuesFromPrevious" to true if the first line begins mid-sentence or mid-paragraph (i.e. it is the continuation of text from the previous page).
-- Set "continuesOnNext" to true if the last line is cut off / ends mid-sentence and clearly continues on the next page.
-- Do NOT wrap the whole output in code fences. If the page is blank, return an empty "markdown" string and empty "figures".`;
-
-const figureSchema = z.object({
-	id: z.string(),
-	box: z.tuple([z.number(), z.number(), z.number(), z.number()]),
-	caption: z.string().optional(),
-});
-
-const transcriptionSchema = z.object({
-	markdown: z.string(),
-	figures: z.array(figureSchema).default([]),
-	continuesFromPrevious: z.boolean().default(false),
-	continuesOnNext: z.boolean().default(false),
-	printedPageNumber: z.number().optional(),
-});
+import { PAGE_PROMPT, transcriptionSchema } from './pagePrompt.ts';
 
 const responseSchema = {
 	type: Type.OBJECT,
@@ -54,7 +26,6 @@ const responseSchema = {
 		},
 		continuesFromPrevious: { type: Type.BOOLEAN },
 		continuesOnNext: { type: Type.BOOLEAN },
-		printedPageNumber: { type: Type.NUMBER },
 	},
 	required: ['markdown', 'figures', 'continuesFromPrevious', 'continuesOnNext'],
 	propertyOrdering: [
@@ -62,7 +33,6 @@ const responseSchema = {
 		'figures',
 		'continuesFromPrevious',
 		'continuesOnNext',
-		'printedPageNumber',
 	],
 } as const;
 

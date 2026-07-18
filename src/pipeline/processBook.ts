@@ -13,13 +13,6 @@ import {
 	readManifest,
 	writeManifest,
 } from './manifest.ts';
-import {
-	assignBatchKeys,
-	mergePages,
-	type NewPage,
-	type Replacement,
-	sortPages,
-} from './pageOrder.ts';
 
 const IMAGES_SUBDIR = 'images';
 const BOOK_FILENAME = 'book.md';
@@ -29,158 +22,96 @@ export interface ProcessBookOptions {
 	engine: OcrEngine;
 	outputDir: string;
 	title: string;
-	pagesMode: string;
 	/** Input labels recorded in the front-matter. */
 	sources: string[];
 	concurrency: number;
 	/** Reuse successful pages from a prior run's manifest (resume). */
 	reuseCache: boolean;
-	/**
-	 * Accumulate into the existing book: keep pages from prior runs and merge the
-	 * new photos by detected page number. When false the book is rebuilt from
-	 * only the current inputs.
-	 */
-	accumulate: boolean;
 	onProgress?: (
 		done: number,
 		total: number,
 		origin: string,
 		cached: boolean,
 	) => void;
-	onReplace?: (replacement: Replacement) => void;
 }
 
 export interface ProcessBookResult {
 	markdownPath: string;
 	manifestPath: string;
-	/** Total pages in the assembled book after this run. */
 	pageCount: number;
 	okCount: number;
 	failedCount: number;
-	/** Total figures embedded in the book. */
 	figureCount: number;
-	/** Pages added to the book this run. */
-	addedCount: number;
-	/** Pages replaced by a retake this run. */
-	replacedCount: number;
-	/** Inputs already present or served from cache (not re-transcribed). */
 	reusedCount: number;
-}
-
-/** A page's transcription before its sort key and sequence are assigned. */
-type ResolvedPage = Omit<NewPage, 'keyPrimary' | 'keySub'>;
-
-interface Outcome {
-	number: number | null;
-	cached: boolean;
-	/** Already in the accumulated book; left untouched (no candidate). */
-	present: boolean;
-	resolved?: ResolvedPage;
 }
 
 export async function processBook(
 	options: ProcessBookOptions,
 ): Promise<ProcessBookResult> {
 	const { pages, engine, outputDir } = options;
-	const isAuto = options.pagesMode === 'auto';
 	const imagesDir = path.join(outputDir, IMAGES_SUBDIR);
 	const markdownPath = path.join(outputDir, BOOK_FILENAME);
 	const manifestPath = path.join(outputDir, MANIFEST_FILENAME);
 
 	await fs.mkdir(outputDir, { recursive: true });
 
-	const prevManifest = options.reuseCache
-		? await readManifest(manifestPath)
-		: null;
-	const cache = buildCacheIndex(prevManifest);
-	const base: ManifestPage[] =
-		options.accumulate && prevManifest ? prevManifest.pages : [];
+	const prevManifest = await readManifest(manifestPath);
+	const cache = options.reuseCache
+		? buildCacheIndex(prevManifest)
+		: new Map<string, ManifestPage>();
 
-	const outcomes: Outcome[] = new Array(pages.length);
+	const manifestPages: ManifestPage[] = new Array(pages.length);
 	let done = 0;
+	let figureCount = 0;
+	let reusedCount = 0;
 
 	try {
 		await mapWithConcurrency(pages, options.concurrency, async (page, i) => {
 			const bytes = await fs.readFile(page.imagePath);
 			const hash = hashBytes(bytes);
-			const cached = cache.get(cacheKey(hash, engine.name));
 
-			if (options.accumulate && cached) {
-				outcomes[i] = {
-					number: isAuto ? cached.printedPageNumber : null,
-					cached: true,
-					present: true,
+			const cached = cache.get(cacheKey(hash, engine.name));
+			if (cached) {
+				manifestPages[i] = {
+					...cached,
+					index: page.index,
+					source: page.origin,
 				};
-			} else if (cached) {
-				const number = isAuto ? cached.printedPageNumber : null;
-				outcomes[i] = {
-					number,
-					cached: true,
-					present: false,
-					resolved: reuseResolved(cached, page.origin, number),
-				};
-			} else {
-				const resolved = await transcribeOne(
-					page,
-					bytes,
-					hash,
-					engine,
-					imagesDir,
-					isAuto,
-				);
-				outcomes[i] = {
-					number: resolved.printedPageNumber,
-					cached: false,
-					present: false,
-					resolved,
-				};
+				figureCount += cached.figures;
+				reusedCount += 1;
+				done += 1;
+				options.onProgress?.(done, pages.length, page.origin, true);
+				return;
 			}
 
+			manifestPages[i] = await transcribeOne(
+				page,
+				bytes,
+				hash,
+				engine,
+				imagesDir,
+			);
+			figureCount += manifestPages[i].figures;
 			done += 1;
-			options.onProgress?.(done, pages.length, page.origin, outcomes[i].cached);
+			options.onProgress?.(done, pages.length, page.origin, false);
 		});
 	} finally {
 		await engine.close?.();
 	}
 
-	const keys = isAuto
-		? assignBatchKeys(outcomes.map((o) => o.number))
-		: outcomes.map(() => ({ keyPrimary: null, keySub: 0 }));
-
-	const candidates: NewPage[] = [];
-	outcomes.forEach((outcome, i) => {
-		if (outcome.present || !outcome.resolved) return;
-		candidates.push({
-			...outcome.resolved,
-			keyPrimary: keys[i].keyPrimary,
-			keySub: keys[i].keySub,
-		});
-	});
-
-	const startSeq = base.length
-		? (prevManifest?.nextSeq ?? maxSeq(base) + 1)
-		: 1;
-	const merged = mergePages(base, candidates, startSeq, isAuto);
-	for (const replacement of merged.replacements) {
-		options.onReplace?.(replacement);
-	}
-	const sorted = sortPages(merged.pages);
-
 	const createdAt = prevManifest?.createdAt ?? new Date().toISOString();
 	const updatedAt = new Date().toISOString();
 
-	const assemblePages: AssemblePage[] = sorted.map((p) => ({
+	const assemblePages: AssemblePage[] = manifestPages.map((p) => ({
 		index: p.index,
 		source: p.source,
 		markdown: p.markdown,
 		continuesFromPrevious: p.continuesFromPrevious,
 		continuesOnNext: p.continuesOnNext,
-		printedPageNumber: p.printedPageNumber,
 	}));
 	const markdown = assembleBook(assemblePages, {
 		title: options.title,
 		engine: engine.name,
-		pagesMode: options.pagesMode,
 		createdAt,
 		sources: options.sources,
 	});
@@ -189,47 +120,21 @@ export async function processBook(
 	const manifest: Manifest = {
 		title: options.title,
 		engine: engine.name,
-		pagesMode: options.pagesMode,
 		createdAt,
 		updatedAt,
-		nextSeq: merged.nextSeq,
-		pages: sorted,
+		pages: manifestPages,
 	};
 	await writeManifest(manifestPath, manifest);
 
-	const okCount = sorted.filter((p) => p.status === 'ok').length;
-	const figureCount = sorted.reduce((sum, p) => sum + p.figures, 0);
-	const reusedCount = outcomes.filter((o) => o.cached).length;
-
+	const okCount = manifestPages.filter((p) => p.status === 'ok').length;
 	return {
 		markdownPath,
 		manifestPath,
-		pageCount: sorted.length,
+		pageCount: pages.length,
 		okCount,
-		failedCount: sorted.length - okCount,
+		failedCount: pages.length - okCount,
 		figureCount,
-		addedCount: merged.nextSeq - startSeq,
-		replacedCount: merged.replacements.length,
 		reusedCount,
-	};
-}
-
-/** Builds a resolved page from a cached manifest entry (resume / rebuild). */
-function reuseResolved(
-	cached: ManifestPage,
-	source: string,
-	number: number | null,
-): ResolvedPage {
-	return {
-		source,
-		hash: cached.hash,
-		engine: cached.engine,
-		status: cached.status,
-		markdown: cached.markdown,
-		figures: cached.figures,
-		continuesFromPrevious: cached.continuesFromPrevious,
-		continuesOnNext: cached.continuesOnNext,
-		printedPageNumber: number,
 	};
 }
 
@@ -239,9 +144,9 @@ async function transcribeOne(
 	hash: string,
 	engine: OcrEngine,
 	imagesDir: string,
-	isAuto: boolean,
-): Promise<ResolvedPage> {
+): Promise<ManifestPage> {
 	const base = {
+		index: page.index,
 		source: page.origin,
 		hash,
 		engine: engine.name,
@@ -275,7 +180,6 @@ async function transcribeOne(
 			figures,
 			continuesFromPrevious: t.continuesFromPrevious,
 			continuesOnNext: t.continuesOnNext,
-			printedPageNumber: isAuto ? (t.printedPageNumber ?? null) : null,
 		};
 	} catch (err) {
 		return {
@@ -285,14 +189,9 @@ async function transcribeOne(
 			figures: 0,
 			continuesFromPrevious: false,
 			continuesOnNext: false,
-			printedPageNumber: null,
 			error: err instanceof Error ? err.message : String(err),
 		};
 	}
-}
-
-function maxSeq(pages: ManifestPage[]): number {
-	return pages.reduce((max, p) => Math.max(max, p.seq), 0);
 }
 
 /**

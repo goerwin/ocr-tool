@@ -26,8 +26,6 @@ export interface PageTranscription {
 	continuesFromPrevious: boolean;
 	/** True if the last paragraph is cut off and continues on the next page. */
 	continuesOnNext: boolean;
-	/** The printed page number, if one is visible. */
-	printedPageNumber?: number;
 }
 
 /** Input handed to an OCR engine for one page. */

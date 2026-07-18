@@ -3,14 +3,6 @@ import path from 'node:path';
 import type { PageSource } from '../types.ts';
 import { imageMimeType, isImageFile, listFolderImages } from './images.ts';
 
-export type PagesMode = 'alphabetical' | 'auto';
-
-export const PAGES_MODES: PagesMode[] = ['alphabetical', 'auto'];
-
-export function isPagesMode(value: string): value is PagesMode {
-	return (PAGES_MODES as string[]).includes(value);
-}
-
 /**
  * Normalizes the ordered CLI inputs (image files and folders of images) into a
  * single sequential list of page images. Page order follows input order; a

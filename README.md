@@ -1,10 +1,13 @@
 # ocr-tool
 
-Convert photographed book pages into a single Markdown file using a vision LLM
-(Gemini). Each page is transcribed verbatim; figures are cropped from the photos
-and embedded, and paragraphs are stitched across page breaks. Output includes
-YAML front-matter, per-page anchors, and a manifest so pages can be edited,
-retried, or added to later.
+Convert photographed book pages into a single Markdown file using a vision LLM.
+Each page is transcribed verbatim; figures are cropped from the photos and
+embedded, and paragraphs are stitched across page breaks. Output includes YAML
+front-matter, per-page anchors, and a manifest so pages can be edited or retried
+later.
+
+Works with **Gemini** or any **OpenAI-compatible** endpoint, including local
+LLMs (Ollama, vLLM, LM Studio, llama.cpp) and hosted APIs (OpenAI, OpenRouter).
 
 ## Quick start
 
@@ -12,75 +15,86 @@ Requires `Node` 26 (runs `.ts` directly, no build step).
 
 ```bash
 npm install
-cp .env.example .env   # add a free key from https://aistudio.google.com/apikey
-./src/cli.ts <inputs...> --pages <alphabetical|auto> --out <dir>
+./src/cli.ts <inputs...> --out <dir> --title "<book title>" --api-key <key>
 ```
 
 Optionally run `npm link` once to get an `ocr-tool` command available anywhere.
 
 Inputs are image files and folders of images, read **in the order you pass
-them**. A folder expands in natural filename order.
+them**. A folder expands in natural filename order, and each file becomes one
+page - so name/take your photos in reading order.
 
 ```bash
-./src/cli.ts page3.jpg page4.jpg photos/ --pages auto --out result
+./src/cli.ts page3.jpg page4.jpg photos/ --out result --title "My Book"
 ```
 
-Output is written to `<out>/<name>/`:
+Output is written to `<out>/<name>/`, where `<name>` defaults to a sanitized
+`--title` (override with `--name`):
 
 ```
 <out>/
   my-book/
     book.md        # assembled book with front-matter + page anchors
-    manifest.json  # per-page source, hash, status, page number (powers resume + accumulation)
+    manifest.json  # per-page source, hash, status (powers resume/retries)
     images/        # cropped figures
 ```
 
-## Required flags
+## Engines
 
-- `--pages alphabetical` - each file is one page, ordered by input order and
-  natural filename sort. Each run rebuilds the book from the inputs you pass.
-- `--pages auto` - order pages by the **page number detected on each photo**,
-  and **accumulate** across runs: add some photos now and more later, and each
-  new photo slots into place by its page number (see below). Pages with no
-  detected number are placed right after the numbered page that preceded them in
-  the same batch.
-- `--out <dir>` - output root folder. The book is written to `<out>/<name>/`.
+Select with `--engine` (default `gemini`). Keys and endpoints are passed as CLI
+flags.
 
-Transcription runs on Gemini, so a `GEMINI_API_KEY` is required (~$1 per
-300-page book).
-
-## Adding pages later (auto mode)
-
-In `--pages auto`, the manifest is the persistent set of pages for a book. On a
-later run pointing at the same `--out`/`--name`, new photos are merged in:
-
-- A photo whose detected page number matches an existing page **replaces** it
-  (handy for retaking a blurry shot); the replacement is logged.
-- Photos with identical bytes to an existing page are skipped as already present.
-- Everything else is inserted in page-number order.
-
-Use `--force` to ignore the existing manifest and rebuild from scratch.
-
-## Options
+### Gemini (default)
 
 ```bash
---engine gemini         # OCR engine (default: gemini)
---concurrency 5         # pages processed in parallel
---name <name>           # book folder name (default: first input name)
---title "Book Title"    # front-matter title
---model gemini-3.5-flash  # override the Gemini model
---force                 # ignore cached pages and rebuild from scratch
+./src/cli.ts photos/ --out result --title "My Book" --api-key <key>
+# Get a free key at https://aistudio.google.com/apikey
+```
+
+### OpenAI-compatible (local or hosted LLMs)
+
+Point `--base-url` at any OpenAI-compatible `/v1` endpoint and pass the model
+name. `--api-key` is optional (most local servers don't need one).
+
+```bash
+# Local Ollama running qwen2.5-vl
+./src/cli.ts photos/ --out result --title "My Book" \
+  --engine openai --base-url http://localhost:11434/v1 --model qwen2.5vl:7b
+
+# Hosted OpenAI-compatible API
+./src/cli.ts photos/ --out result --title "My Book" \
+  --engine openai --base-url https://api.openai.com/v1 --model gpt-4o-mini --api-key <key>
+```
+
+The server must accept image inputs and JSON output (`response_format:
+json_object`). Figure detection is attempted; models that don't return bounding
+boxes simply yield text-only pages.
+
+## Flags
+
+The first three are required; the rest are optional.
+
+```bash
+--out <dir>               # output root; the book is written to <out>/<name>/
+--title <title>           # book title for the front-matter
+--api-key <key>           # API key for gemini (not required for openai)
+--engine <gemini|openai>  # optional: OCR engine (default: gemini)
+--base-url <url>          # optional: OpenAI-compatible base URL (required for --engine openai)
+--model <name>            # optional: model name (default: gemini-flash-latest for gemini)
+--concurrency <n>         # optional: pages processed in parallel (default: 3)
+--name <name>             # optional: book folder name (default: sanitized --title)
+--force                   # optional: ignore cached pages and reprocess everything
 ```
 
 ## Resume and retries
 
-Each run writes `manifest.json` with every page's source, content hash, detected
-page number, and status. On a re-run, pages whose image bytes are unchanged are
-reused from cache (so an interrupted 300-page job continues where it left off).
-Use `--force` to reprocess everything.
+Each run writes `manifest.json` with every page's source, content hash, and
+status. On a re-run, pages whose image bytes are unchanged are reused from cache
+(so an interrupted 300-page job continues where it left off). Use `--force` to
+reprocess everything.
 
 ## Notes
 
 - The engine is pluggable behind an `OcrEngine` interface (`src/engines/`), so
-  other vision-LLM backends can be added without touching the pipeline.
+  other backends can be added without touching the pipeline.
 - Figure cropping uses [`sharp`](https://sharp.pixelplumbing.com/).
