@@ -3,8 +3,8 @@ import path from 'node:path';
 import { Command } from 'commander';
 import { resolveInputs } from './inputs/resolveInputs.ts';
 import {
-	DEFAULT_SPREAD_OVERLAP,
-	parseOverlap,
+	DEFAULT_SPREAD_OFFSET,
+	parseOffset,
 	splitSpreads,
 } from './inputs/splitSpreads.ts';
 
@@ -14,30 +14,29 @@ async function main(): Promise<void> {
 	program
 		.name('ocr-split')
 		.description(
-			'Split two-page spread photos into separate left/right page images.\n\n' +
-				'Use this to preview how spreads will be cut before running ocr-tool\n' +
-				'with --spread. Inputs are read in the order given; folders expand in\n' +
-				'natural filename order. Each photo becomes a left and a right image.',
+			'Cut two-page spread photos into separate left and right page images.\n\n' +
+				'Each input photo (a photo of an open book showing two pages) becomes\n' +
+				'two images: a left page and a right page. Use this to preview the cut\n' +
+				'before running ocr-tool with --spread.\n\n' +
+				'Inputs are processed in the order given; a folder expands to its\n' +
+				'images in natural filename order.',
 		)
-		.argument('<inputs...>', 'image files and/or folders of images')
-		.requiredOption(
-			'-o, --out <dir>',
-			'output folder for the split page images',
-		)
+		.argument('<inputs...>', 'spread photos, or folders of spread photos')
+		.requiredOption('-o, --out <dir>', 'folder to write the page images into')
 		.option(
-			'--overlap <fraction>',
-			'fraction of width each half keeps past the center',
-			String(DEFAULT_SPREAD_OVERLAP),
+			'--offset <percent>',
+			'move the cut sideways from the center: 1 = 1% right, -1 = 1% left',
+			String(DEFAULT_SPREAD_OFFSET),
 		)
 		.parse(process.argv);
 
 	const inputs = program.args;
-	const opts = program.opts<{ out: string; overlap: string }>();
-	const overlap = parseOverlap(opts.overlap);
+	const opts = program.opts<{ out: string; offset: string }>();
+	const offset = parseOffset(opts.offset);
 	const outDir = path.resolve(opts.out);
 
 	const pages = await resolveInputs(inputs);
-	const split = await splitSpreads(pages, outDir, overlap);
+	const split = await splitSpreads(pages, outDir, offset);
 
 	console.log(`Split ${pages.length} spread(s) into ${split.length} page(s).`);
 	console.log(`Output:  ${outDir}\n`);

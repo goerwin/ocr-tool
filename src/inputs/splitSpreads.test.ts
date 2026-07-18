@@ -101,7 +101,7 @@ test('splits each spread into left/right pages in order', async () => {
 	}
 });
 
-test('overlap widens each half past the center', async () => {
+test('offset shifts the cut sideways without overlap', async () => {
 	const dir = await mkdtemp(path.join(tmpdir(), 'ocr-split-'));
 	try {
 		const spreadPath = path.join(dir, 'p1.png');
@@ -117,19 +117,21 @@ test('overlap widens each half past the center', async () => {
 			},
 		];
 
-		const result = await splitSpreads(pages, path.join(dir, 'pages'), 0.1);
+		// +10 => cut at 60% of 200 = 120px left page, 80px right page.
+		const result = await splitSpreads(pages, path.join(dir, 'pages'), 10);
 		const leftMeta = await sharp(result[0].imagePath).metadata();
 		const rightMeta = await sharp(result[1].imagePath).metadata();
 
-		// 0.5 + 0.1 => 60% of 200 = 120px each, overlapping the center band.
 		assert.equal(leftMeta.width, 120);
-		assert.equal(rightMeta.width, 120);
+		assert.equal(rightMeta.width, 80);
+		// Halves meet exactly at the cut: no overlap, no gap.
+		assert.equal((leftMeta.width ?? 0) + (rightMeta.width ?? 0), 200);
 	} finally {
 		await rm(dir, { recursive: true, force: true });
 	}
 });
 
-test('rejects out-of-range overlap', async () => {
-	await assert.rejects(() => splitSpreads([], 'unused', 0.5));
-	await assert.rejects(() => splitSpreads([], 'unused', -0.1));
+test('rejects out-of-range offset', async () => {
+	await assert.rejects(() => splitSpreads([], 'unused', 50));
+	await assert.rejects(() => splitSpreads([], 'unused', -50));
 });

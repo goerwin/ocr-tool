@@ -4,8 +4,8 @@ import { Command } from 'commander';
 import { createEngine, ENGINE_NAMES, isEngineName } from './engines/index.ts';
 import { resolveInputs } from './inputs/resolveInputs.ts';
 import {
-	DEFAULT_SPREAD_OVERLAP,
-	parseOverlap,
+	DEFAULT_SPREAD_OFFSET,
+	parseOffset,
 	splitSpreads,
 } from './inputs/splitSpreads.ts';
 import { sanitizeName } from './naming.ts';
@@ -53,9 +53,9 @@ async function main(): Promise<void> {
 			false,
 		)
 		.option(
-			'--spread-overlap <fraction>',
-			'fraction of width each half keeps past the center (with --spread)',
-			String(DEFAULT_SPREAD_OVERLAP),
+			'--spread-offset <percent>',
+			'move the spread cut sideways from the center: 1 = 1% right, -1 = 1% left (with --spread)',
+			String(DEFAULT_SPREAD_OFFSET),
 		)
 		.option('--force', 'ignore cached pages and reprocess everything', false)
 		.parse(process.argv);
@@ -71,7 +71,7 @@ async function main(): Promise<void> {
 		baseUrl?: string;
 		model?: string;
 		spread: boolean;
-		spreadOverlap: string;
+		spreadOffset: string;
 		force: boolean;
 	}>();
 
@@ -94,9 +94,9 @@ async function main(): Promise<void> {
 
 	let pages = await resolveInputs(inputs);
 	if (opts.spread) {
-		const overlap = parseOverlap(opts.spreadOverlap);
+		const offset = parseOffset(opts.spreadOffset);
 		const spreads = pages.length;
-		pages = await splitSpreads(pages, path.join(outputDir, 'pages'), overlap);
+		pages = await splitSpreads(pages, path.join(outputDir, 'pages'), offset);
 		console.log(`Split ${spreads} spread(s) into ${pages.length} page(s).\n`);
 	} else {
 		console.log(`Resolved ${pages.length} page(s).\n`);

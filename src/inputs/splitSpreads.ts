@@ -3,15 +3,22 @@ import path from 'node:path';
 import sharp from 'sharp';
 import type { PageSource } from '../types.ts';
 
-/** Default fraction of the width each half extends past the center. */
-export const DEFAULT_SPREAD_OVERLAP = 0.02;
+/**
+ * Default cut offset, in percent of the width. 0 means split at the exact
+ * center; positive moves the cut right, negative moves it left.
+ */
+export const DEFAULT_SPREAD_OFFSET = 0;
 
-/** Parses and validates an overlap CLI value into a fraction in [0, 0.5). */
-export function parseOverlap(value: string): number {
+/**
+ * Parses and validates a cut-offset CLI value into a percentage in (-50, 50).
+ * `1` means the cut sits 1% of the width right of center, `-1` means 1% left.
+ */
+export function parseOffset(value: string): number {
 	const n = Number.parseFloat(value);
-	if (!Number.isFinite(n) || n < 0 || n >= 0.5) {
+	if (!Number.isFinite(n) || n <= -50 || n >= 50) {
 		throw new Error(
-			`Invalid overlap: ${value}. Expected a number in [0, 0.5).`,
+			`Invalid offset: ${value}. Expected a percentage in (-50, 50), ` +
+				'where 1 means 1% right of center and -1 means 1% left.',
 		);
 	}
 	return n;
@@ -21,13 +28,13 @@ export function parseOverlap(value: string): number {
 const JPEG_QUALITY = 92;
 
 /**
- * Splits each two-page spread photo down the middle into a left and right page
- * image, writing both to `workDir`, and returns a new, re-sequenced page list.
+ * Splits each two-page spread photo into a left and right page image, writing
+ * both to `workDir`, and returns a new, re-sequenced page list.
  *
- * The cut is a straight vertical center split. Because a spread is rarely framed
- * perfectly and the spine gutter drifts, each half extends `overlap` (a fraction
- * of the width) past the center so inner-margin text is never clipped; the
- * overlap falls in the blank gutter rather than duplicating words.
+ * The cut is a single straight vertical line. By default it falls at the exact
+ * center; `offset` (a percentage of the width) nudges it sideways when the
+ * spine is not centered in the frame: `+1` moves the cut 1% right, `-1` moves
+ * it 1% left. The two halves meet at the cut with no overlap.
  *
  * EXIF orientation is baked into the output so downstream figure boxes (which
  * are normalized to the written image) stay aligned with what the model sees.
@@ -35,11 +42,11 @@ const JPEG_QUALITY = 92;
 export async function splitSpreads(
 	pages: PageSource[],
 	workDir: string,
-	overlap: number = DEFAULT_SPREAD_OVERLAP,
+	offset: number = DEFAULT_SPREAD_OFFSET,
 ): Promise<PageSource[]> {
-	if (!(overlap >= 0 && overlap < 0.5)) {
+	if (!(offset > -50 && offset < 50)) {
 		throw new Error(
-			`Invalid spread overlap: ${overlap}. Expected 0 <= overlap < 0.5.`,
+			`Invalid spread offset: ${offset}. Expected -50 < offset < 50.`,
 		);
 	}
 
@@ -48,7 +55,7 @@ export async function splitSpreads(
 	const out: Omit<PageSource, 'index'>[] = [];
 	for (const page of pages) {
 		const key = String(page.index).padStart(4, '0');
-		const halves = await splitOne(page, workDir, key, overlap);
+		const halves = await splitOne(page, workDir, key, offset);
 		out.push(...halves);
 	}
 
@@ -59,7 +66,7 @@ async function splitOne(
 	page: PageSource,
 	workDir: string,
 	key: string,
-	overlap: number,
+	offset: number,
 ): Promise<Omit<PageSource, 'index'>[]> {
 	// Bake EXIF orientation into pixels first, then measure the display image so
 	// the split coordinates match what the model (and cropFigures) will see.
@@ -80,9 +87,10 @@ async function splitOne(
 		];
 	}
 
-	const leftWidth = clampInt(Math.round(width * (0.5 + overlap)), 1, width);
-	const rightLeft = clampInt(Math.round(width * (0.5 - overlap)), 0, width - 1);
-	const rightWidth = width - rightLeft;
+	// Center is 50%; the offset (a percentage) shifts the cut left or right.
+	const cut = 0.5 + offset / 100;
+	const leftWidth = clampInt(Math.round(width * cut), 1, width - 1);
+	const rightWidth = width - leftWidth;
 
 	const left = await writeHalf(oriented, workDir, `spread-${key}-left.jpg`, {
 		left: 0,
@@ -91,7 +99,7 @@ async function splitOne(
 		height,
 	});
 	const right = await writeHalf(oriented, workDir, `spread-${key}-right.jpg`, {
-		left: rightLeft,
+		left: leftWidth,
 		top: 0,
 		width: rightWidth,
 		height,
