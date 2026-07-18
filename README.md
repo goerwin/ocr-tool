@@ -13,7 +13,7 @@ Requires `Node` 26 (runs `.ts` directly, no build step).
 ```bash
 npm install
 cp .env.example .env   # only needed for --engine gemini; add a free key from https://aistudio.google.com/apikey
-./src/cli.ts <inputs...> --engine <tesseract|gemini> --pages <alphabetical|auto>
+./src/cli.ts <inputs...> --engine <tesseract|gemini> --pages <alphabetical|auto> --out <dir>
 ```
 
 Optionally run `npm link` once to get an `ocr-tool` command available anywhere.
@@ -24,13 +24,13 @@ into automatically selected frames (one per page). Example - photos are pages
 3-4 and a video covers pages 5-7:
 
 ```bash
-./src/cli.ts page3.jpg page4.jpg pages5-7.mp4 --engine tesseract --pages auto
+./src/cli.ts page3.jpg page4.jpg pages5-7.mp4 --engine tesseract --pages auto --out result
 ```
 
-Output is written to `<out>/<name>/` (default `./result/<name>/`):
+Output is written to `<out>/<name>/`:
 
 ```
-result/
+<out>/
   my-book/
     book.md        # assembled book with front-matter + page anchors
     manifest.json  # per-page source, hash, status (powers resume/retries)
@@ -47,13 +47,13 @@ result/
 - `--pages alphabetical` - images only, each file is one page, natural sort.
 - `--pages auto` - required for video; extracts and selects one clean frame per
   page. Images each become one page.
+- `--out <dir>` - output root folder. The book is written to `<out>/<name>/`.
 
 ## Options
 
 ```bash
 --lang eng+spa          # Tesseract language(s)
 --concurrency 5         # pages processed in parallel
---out <dir>             # output root (default: result)
 --name <name>           # book folder name (default: first input name)
 --title "Book Title"    # front-matter title
 --model gemini-3.5-flash  # override the Gemini model

@@ -11,8 +11,6 @@ import {
 import { sanitizeName } from './naming.ts';
 import { processBook } from './pipeline/processBook.ts';
 
-const DEFAULT_OUT_ROOT = 'result';
-
 async function main(): Promise<void> {
 	const program = new Command();
 
@@ -33,13 +31,13 @@ async function main(): Promise<void> {
 			'-p, --pages <mode>',
 			`page detection mode (${PAGES_MODES.join(' | ')})`,
 		)
+		.requiredOption('-o, --out <dir>', 'output root folder')
 		.option(
 			'-l, --lang <lang>',
 			'Tesseract language(s), e.g. eng or eng+spa',
 			'eng',
 		)
 		.option('-c, --concurrency <n>', 'pages processed in parallel', '3')
-		.option('-o, --out <dir>', 'output root folder', DEFAULT_OUT_ROOT)
 		.option(
 			'-n, --name <name>',
 			'book folder name (defaults to first input name)',
